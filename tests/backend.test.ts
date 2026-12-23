@@ -1,42 +1,28 @@
-import { once } from "node:events";
-import { AddressInfo } from "node:net";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import WebSocket from "ws";
+import type { Server } from "node:http";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import {
   FIELD_IDS,
-  FINANCIAL_FORM_METADATA,
+  MAX_WEBSOCKET_MESSAGE_BYTES,
   validateAdaptiveUiPlan,
 } from "../src/contracts.js";
-import { createApiServer, type ApiServer } from "../server/api.js";
-import {
-  generateUiPlan,
-  InvalidGeneratedPlanError,
-  InvalidGenerationRequestError,
-  type UiPlanGenerationProvider,
-} from "../server/generation.js";
-import { malformedPlans } from "./fixtures/malformedPlans.js";
+import { startApiServer, type ApiServerOptions } from "../server/api.js";
+import { generateAdaptiveUiPlan } from "../server/generation.js";
 
-const validGenerationRequest = {
-  metadata: FINANCIAL_FORM_METADATA,
-  frictionReasons: ["validation-errors", "hesitations"],
-};
-
-let server: ApiServer;
+let server: Server;
 let baseUrl: string;
 
-async function listen(apiServer: ApiServer): Promise<string> {
-  await new Promise<void>((resolve, reject) => {
-    apiServer.httpServer.once("error", reject);
-    apiServer.httpServer.listen(0, "127.0.0.1", resolve);
-  });
-  const address = apiServer.httpServer.address() as AddressInfo;
-  return `http://127.0.0.1:${address.port}`;
+async function startServer(options: ApiServerOptions = {}): Promise<void> {
+  server = await startApiServer({ port: 0, ...options });
+  const address = server.address();
+  if (address === null || typeof address === "string") {
+    throw new Error("API test server has no TCP address");
+  }
+  baseUrl = `http://127.0.0.1:${address.port}`;
 }
 
-async function stopServer(apiServer: ApiServer): Promise<void> {
-  apiServer.webSocketServer.close();
+async function stopServer(): Promise<void> {
   await new Promise<void>((resolve, reject) => {
-    apiServer.httpServer.close((error) => {
+    server.close((error) => {
       if (error) {
         reject(error);
       } else {
@@ -46,31 +32,25 @@ async function stopServer(apiServer: ApiServer): Promise<void> {
   });
 }
 
-async function connectWebSocket(url: string): Promise<WebSocket> {
-  const socket = new WebSocket(url);
-  await once(socket, "open");
-  return socket;
-}
-
 beforeEach(async () => {
-  server = createApiServer();
-  baseUrl = await listen(server);
+  await startServer();
 });
 
 afterEach(async () => {
-  await stopServer(server);
+  await stopServer();
 });
 
-describe("mock-first backend", () => {
-  it("serves a healthy API and returns a validated deterministic plan", async () => {
+describe("loopback HTTP API", () => {
+  it("serves health and a validated deterministic plan preview", async () => {
     const health = await fetch(`${baseUrl}/health`);
     expect(health.status).toBe(200);
     expect(await health.json()).toEqual({ status: "ok" });
+    expect(health.headers.get("cache-control")).toBe("no-store");
 
-    const response = await fetch(`${baseUrl}/api/generate`, {
+    const response = await fetch(`${baseUrl}/api/plan-preview`, {
       method: "POST",
       headers: { "content-type": "application/json" },
-      body: JSON.stringify(validGenerationRequest),
+      body: "{}",
     });
     expect(response.status).toBe(200);
     const plan: unknown = await response.json();
@@ -79,91 +59,119 @@ describe("mock-first backend", () => {
     ).toEqual(FIELD_IDS);
   });
 
-  it("rejects form values and other unapproved generation input", async () => {
-    const response = await fetch(`${baseUrl}/api/generate`, {
+  it("accepts no caller-supplied data, including form values", async () => {
+    const response = await fetch(`${baseUrl}/api/plan-preview`, {
       method: "POST",
       headers: { "content-type": "application/json" },
-      body: JSON.stringify({
-        ...validGenerationRequest,
-        values: { employmentStatus: "must not be accepted" },
-      }),
+      body: JSON.stringify({ values: { loanAmount: "private" } }),
     });
     expect(response.status).toBe(400);
-
-    await expect(
-      generateUiPlan({
-        ...validGenerationRequest,
-        metadata: {
-          ...FINANCIAL_FORM_METADATA,
-          values: { requestedLoanAmount: 1 },
-        },
-      }),
-    ).rejects.toBeInstanceOf(InvalidGenerationRequestError);
+    expect(await response.text()).not.toContain("private");
   });
 
-  it("rejects malformed provider plans before returning them", async () => {
-    const provider: UiPlanGenerationProvider = {
-      generatePlan: async () => malformedPlans.duplicateField,
-    };
-    await expect(
-      generateUiPlan(validGenerationRequest, provider),
-    ).rejects.toBeInstanceOf(InvalidGeneratedPlanError);
+  it("rejects unsupported content types, malformed JSON, and oversized bodies", async () => {
+    const wrongType = await fetch(`${baseUrl}/api/plan-preview`, {
+      method: "POST",
+      headers: { "content-type": "text/plain" },
+      body: "{}",
+    });
+    expect(wrongType.status).toBe(415);
 
-    const response = await fetch(`${baseUrl}/api/generate`, {
+    const malformed = await fetch(`${baseUrl}/api/plan-preview`, {
       method: "POST",
       headers: { "content-type": "application/json" },
-      body: JSON.stringify({
-        ...validGenerationRequest,
-        unexpected: true,
-      }),
+      body: "{",
     });
-    expect(response.status).toBe(400);
+    expect(malformed.status).toBe(400);
+
+    const oversized = await fetch(`${baseUrl}/api/plan-preview`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: `"${"x".repeat(MAX_WEBSOCKET_MESSAGE_BYTES)}"`,
+    });
+    expect(oversized.status).toBe(413);
   });
 
-  it("validates WebSocket messages and enforces the frame-size limit", async () => {
-    const handled = vi.fn();
-    await stopServer(server);
-    server = createApiServer({ onClientMessage: handled });
-    baseUrl = await listen(server);
-    const wsUrl = baseUrl.replace("http:", "ws:") + "/ws";
-    const socket = await connectWebSocket(wsUrl);
-    const message = {
-      protocolVersion: "1.0",
-      requestId: "9b530ef4-3c39-4bdb-93ef-5790bcf6c0d5",
-      event: "telemetry.summary",
-      payload: {
-        windowStart: "2026-11-12T10:00:00.000Z",
-        windowEnd: "2026-11-12T10:00:30.000Z",
-        windowDurationMs: 30_000,
-        counts: {
-          focusEvents: 0,
-          blurEvents: 0,
-          inputChanges: 0,
-          validationErrors: 0,
-          repeatedClicks: 0,
-          hesitations: 0,
-          backtracks: 0,
-          fieldSwitches: 0,
-          pointerCorrections: 0,
-          mouseSamples: 0,
-        },
-        metrics: {
-          totalHesitationDurationMs: 0,
-          averageHesitationDurationMs: 0,
-        },
+  it("enforces exact allowed origins and returns matching CORS headers", async () => {
+    const blocked = await fetch(`${baseUrl}/health`, {
+      headers: { origin: "https://untrusted.example" },
+    });
+    expect(blocked.status).toBe(403);
+
+    const allowed = await fetch(`${baseUrl}/health`, {
+      headers: { origin: "http://127.0.0.1:5173" },
+    });
+    expect(allowed.status).toBe(200);
+    expect(allowed.headers.get("access-control-allow-origin")).toBe(
+      "http://127.0.0.1:5173",
+    );
+  });
+
+  it("requires a sufficiently long bearer token when configured", async () => {
+    await stopServer();
+    const token = "local-demo-token-".repeat(3);
+    await startServer({ apiToken: token });
+
+    const unauthorized = await fetch(`${baseUrl}/api/plan-preview`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: "{}",
+    });
+    expect(unauthorized.status).toBe(401);
+
+    const authorized = await fetch(`${baseUrl}/api/plan-preview`, {
+      method: "POST",
+      headers: {
+        authorization: `Bearer ${token}`,
+        "content-type": "application/json",
       },
-    };
-    socket.send(JSON.stringify(message));
-    await vi.waitFor(() => expect(handled).toHaveBeenCalledOnce());
-    expect(handled.mock.calls[0]?.[0]).toEqual(message);
-    const socketClosed = once(socket, "close");
-    socket.close();
-    await socketClosed;
+      body: "{}",
+    });
+    expect(authorized.status).toBe(200);
+  });
 
-    const oversizedSocket = await connectWebSocket(wsUrl);
-    const oversizedClosed = once(oversizedSocket, "close");
-    oversizedSocket.send("x".repeat(16 * 1024 + 1));
-    const [code] = (await oversizedClosed) as [number];
-    expect(code).toBe(1009);
+  it("keeps preview requests on deterministic mock generation", async () => {
+    await stopServer();
+    let mode: string | undefined;
+    await startServer({
+      generatePlan: async (input, options) => {
+        mode = options?.mode;
+        return generateAdaptiveUiPlan(input, { ...options, mode: "mock" });
+      },
+    });
+
+    const response = await fetch(`${baseUrl}/api/plan-preview`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: "{}",
+    });
+    expect(response.status).toBe(200);
+    expect(mode).toBe("mock");
+  });
+
+  it("rate-limits plan previews and rejects non-loopback binding", async () => {
+    let lastResponse: Response | undefined;
+    for (let request = 0; request <= 60; request += 1) {
+      lastResponse = await fetch(`${baseUrl}/api/plan-preview`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: "{}",
+      });
+      await lastResponse.arrayBuffer();
+    }
+    expect(lastResponse?.status).toBe(429);
+
+    await expect(
+      startApiServer({ host: "0.0.0.0", port: 0 }),
+    ).rejects.toThrow(/loopback/);
+  });
+
+  it("requires an API token for production mode", async () => {
+    await expect(
+      startApiServer({ port: 0, production: true }),
+    ).rejects.toThrow(/AURAGEN_API_TOKEN/);
+    await expect(
+      startApiServer({ port: 0, apiToken: "too-short" }),
+    ).rejects.toThrow(/32 bytes/);
   });
 });

@@ -10,7 +10,10 @@
   "scripts": {
     "dev": "vite --host 127.0.0.1",
     "dev:ws": "tsx server/main.ts",
-    "build": "vite build",
+    "dev:api": "tsx server/index.ts",
+    "build:api": "tsc -p tsconfig.server.json",
+    "start:api": "node dist-api/server/index.js",
+    "build": "npm run build:api && vite build",
     "measure:latency": "tsx scripts/measure-adaptation-latency.ts",
     "audit:demo": "tsx scripts/static-audit-demo.ts",
     "typecheck": "tsc --noEmit",

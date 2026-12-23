@@ -299,7 +299,33 @@ It is not a verbatim transcript.
   vulnerabilities.
 - Prototype verification: 86 tests across 9 files, typecheck, lint, production
   build, the audit demo, and the 21-trial latency benchmark passed.
-- Remaining limitations are production deployment/authentication/TLS,
-  durable storage, live-provider credentials, and participant/device studies;
-  these are outside the local synthetic-demo scope and are not represented as
-  completed production capabilities.
+- Remaining limitations are production hosting/TLS termination, WebSocket
+  client authentication, external monitoring, durable storage (intentionally
+  omitted for telemetry privacy), live-provider credentials, and
+  participant/device studies. The local demo does not represent these as
+  completed production capabilities, and its single browser trial does not
+  establish a stable end-to-end latency percentile.
+
+## Code-Gen API completion - 2026-12-23
+
+- Added a separate loopback-only Node HTTP service with `GET /health` and
+  `POST /api/plan-preview`. The preview accepts exactly `{}`, returns a
+  server-validated deterministic plan, and cannot call the live provider.
+- Added exact-origin CORS checks, 16 KiB request-body limits, bounded headers
+  and request timeouts, a 60-per-minute per-client preview limit, safe response
+  headers, and data-free request diagnostics.
+- Added production-mode bearer-token requirements using a server environment
+  secret (minimum 32 bytes and constant-time comparison). The service remains
+  loopback-only; TLS must terminate at a trusted reverse proxy. The WebSocket
+  service remains the only live-generation path and still must not be exposed
+  to untrusted networks.
+- Added an API build/start flow and tests for plan validation, input privacy,
+  malformed/oversized requests, origin policy, rate limits, authentication,
+  production startup requirements, and mock-only generation.
+- Verified the compiled HTTP API with a live loopback smoke test: health
+  returned `ok` and the plan preview returned four steps covering all ten
+  approved fields exactly once.
+- Final verification on the Code-Gen branch: 94 tests across 10 files,
+  typecheck, lint, API and frontend production builds, AST demo, full and
+  production-only npm audits (zero vulnerabilities), and `git diff --check`
+  passed.

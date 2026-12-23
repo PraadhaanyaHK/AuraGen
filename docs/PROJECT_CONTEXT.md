@@ -76,19 +76,24 @@ Both layouts share one React Hook Form state instance and the application-owned
 field registry. Local provisional friction scoring and automatic/manual
 adaptation triggers are implemented. A loopback-only WebSocket service scores
 aggregate summaries and, when eligible, returns a validated data-only plan.
+The loopback-only HTTP service provides health and deterministic mock plan
+preview endpoints; it requires a server-side bearer token in production mode,
+limits preview requests, and accepts no caller-supplied data. Live generation
+remains restricted to server-authorized WebSocket adaptations.
 Deterministic mock generation is the default; an optional server-side live
 provider requires explicit configuration. The separate Babel AST audit is an
 educational, static-only demo and is not a runtime security boundary. The
-project scope is the local synthetic research prototype; production hosting,
-TLS, authentication, rate limiting, durable storage, and participant studies
-are not implemented. The performance report does not establish a stable
-end-to-end latency percentile.
+project scope is the local synthetic research prototype. Both services remain
+loopback-only; production hosting, TLS termination, WebSocket authentication,
+durable storage, and participant studies are not implemented. The performance
+report does not establish a stable end-to-end latency percentile.
 
 Use Node.js 20+ and npm 10+. Common checks:
 
 ```sh
 npm run dev
 npm run dev:ws
+npm run dev:api
 npm test
 npm run typecheck
 npm run lint

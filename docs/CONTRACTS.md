@@ -55,12 +55,12 @@ task signal, no active cooldown, no user override, and no restore suppression.
 
 ## Adaptation request
 
-The `AdaptationRequest` contract is reserved for a future generation
-integration. The telemetry service currently returns trigger eligibility in
-the friction score response and does not send or accept adaptation requests.
-When enabled, the request must contain approved metadata, aggregate telemetry,
-the friction response, at least two consecutive high windows, and one
-independent task signal. It must not contain form values.
+The browser sends `adaptation.request` only after the server returns an
+eligible friction response. The WebSocket service consumes that eligibility
+once and derives generation context from its server-scored response rather
+than trusting client-supplied scores or reasons. The request contains approved
+metadata, aggregate telemetry, the friction response, consecutive-window
+evidence, and an independent task signal; it never contains form values.
 
 ## Adaptive UI plan
 
@@ -94,20 +94,38 @@ and additional properties are rejected.
 | Direction | Event | Payload | Sender → consumer |
 |---|---|---|---|
 | Client → server | `telemetry.summary` | `TelemetrySummary` | Browser → WebSocket service |
-| Client → server | `adaptation.request` | `AdaptationRequest` | Reserved; not enabled by the telemetry service |
+| Client → server | `adaptation.request` | `AdaptationRequest` | Eligible browser → WebSocket service |
 | Server → client | `friction.score` | `FrictionScoreResponse` | WebSocket service → browser |
-| Server → client | `adaptation.plan` | `AdaptiveUiPlan` | API → browser |
-| Server → client | `error` | `StandardErrorResponse` | API → browser |
+| Server → client | `adaptation.plan` | `AdaptiveUiPlan` | WebSocket service → browser |
+| Server → client | `error` | `StandardErrorResponse` | WebSocket service → browser |
 
 Both `parseClientMessage` and `parseServerMessage` check a maximum encoded
 message size of 16 KiB before JSON parsing, then validate the strict envelope
 and payload. Server-side WebSocket handlers must call `parseClientMessage` for
 every inbound client frame; the browser must call `parseServerMessage` for
 every inbound server frame. Invalid frames are rejected, not coerced.
-The API WebSocket server binds to `/ws`, enforces the same 16 KiB maximum at
-the transport layer, and passes validated messages to an integration hook.
-It is a server skeleton; friction scoring and browser integration are not
-implemented here.
+The telemetry WebSocket service binds to `/telemetry`, enforces the same
+16 KiB maximum at the transport layer, checks exact allowed browser origins,
+and listens only on loopback. It scores summaries and handles eligible
+adaptation requests in memory; it does not persist telemetry.
+
+## HTTP API
+
+The loopback-only HTTP service exposes `GET /health` and
+`POST /api/plan-preview`. The preview request body must be exactly `{}`.
+Unknown properties—including form values, metadata, or caller-provided
+friction—are rejected. The endpoint always invokes deterministic mock
+generation; live-provider calls remain restricted to server-authorized
+WebSocket adaptation requests. HTTP bodies are limited to 16 KiB, browser
+origins are checked against exact configured origins, and plan previews are
+limited to 60 requests per minute per client address.
+
+When `NODE_ENV=production`, the HTTP service refuses to start unless
+`AURAGEN_API_TOKEN` is configured with at least 32 bytes. The bearer token is
+read only from the server environment and is compared without content logging.
+The service still binds only to loopback; deployment TLS must terminate at a
+trusted reverse proxy, and the backend ports must remain unreachable from
+untrusted networks.
 
 ## Static JavaScript/JSX audit
 
@@ -121,8 +139,7 @@ The telemetry service scopes trigger hysteresis and duplicate request tracking
 to the live socket session and keeps no telemetry on disk. Request IDs are
 echoed for response correlation; stale summaries are rejected. The browser
 ignores responses for a superseded request or connection and retries after a
-disconnect. Automatic adaptation eligibility is returned in the score
-response; the separate adaptation/generation request is not enabled here.
+disconnect. The HTTP preview endpoint is separate, stateless, and mock-only.
 
 ## Standard error response
 

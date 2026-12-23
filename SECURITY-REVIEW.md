@@ -3,8 +3,9 @@
 ## Scope and conclusion
 
 This is a security review of the synthetic prototype's browser telemetry,
-WebSocket service, optional LLM provider, plan validation, and renderer. It is
-not a security certification or a claim that the system is completely secure.
+loopback HTTP/WebSocket services, optional LLM provider, plan validation, and
+renderer. It is not a security certification or a claim that the system is
+completely secure.
 
 One medium-severity WebSocket authorization issue and one moderate
 development-dependency risk were found and fixed. The service now accepts
@@ -68,14 +69,19 @@ dependency; the subsequent full `npm audit` reported zero vulnerabilities.
 11. **Dynamic code execution:** No `eval()`, `new Function()`,
     `dangerouslySetInnerHTML`, generated JSX execution, or equivalent
     application-path mechanism was found in the reviewed source.
-12. **Babel AST feature:** A Babel AST static-analysis demonstration is not
-    implemented in this prototype. It is not part of, nor a runtime
-    alternative to, the constrained renderer.
+12. **Babel AST feature:** The Babel parser/traverse demonstration parses
+    JavaScript/JSX and reports selected suspicious syntax without executing
+    source. It is educational static analysis only, not a security boundary or
+    proof that a source file is safe.
 13. **API keys:** `OPENAI_API_KEY` is read by the server-side generation
     module. The browser code does not import server modules or receive the key.
     Live mode is opt-in; deterministic mock generation is the default.
-14. **Development audit endpoints:** No separate HTTP audit endpoint exists.
-    The WebSocket service is local-only and now rejects non-loopback binds.
+14. **HTTP API:** The loopback-only API exposes `GET /health` and
+    `POST /api/plan-preview`. The preview endpoint accepts only `{}`, runs
+    deterministic mock generation, enforces the shared plan validator, caps
+    bodies at 16 KiB, checks exact origins, and limits previews to 60/minute
+    per client. Production mode requires a server-side bearer token of at
+    least 32 bytes. No source-audit HTTP endpoint exists.
 15. **Dependency and configuration risks:** `package-lock.json` records the
     installed dependency tree, while `package.json` uses semver ranges. The
     initial `npm audit` reported seven moderate findings in the development
@@ -86,16 +92,21 @@ dependency; the subsequent full `npm audit` reported zero vulnerabilities.
     checks and review lockfile changes before deployment.
     `AURAGEN_GENERATION_MODE=live` can incur provider costs; keep
     `OPENAI_API_KEY` server-side. The optional
-    `TELEMETRY_WS_ALLOWED_ORIGINS` setting must contain exact HTTP(S) origins,
-    not wildcards. The service intentionally does not support remote binding.
+    `TELEMETRY_WS_ALLOWED_ORIGINS` and `AURAGEN_API_ALLOWED_ORIGINS` settings
+    must contain exact HTTP(S) origins, not wildcards. Both services
+    intentionally reject non-loopback binding.
 
 ## Prototype limitations
 
 - The Origin check is a browser cross-origin defense, not client
-  authentication. The loopback-only bind is essential; a local process can
-  still connect.
-- There is no TLS, user authentication, rate limiting, durable audit trail,
-  production monitoring, or deployment hardening.
+  authentication. Production bearer-token authentication and rate limiting
+  apply only to the HTTP mock-preview endpoint. The WebSocket service has no
+  client authentication; loopback-only binding is essential, and a local
+  process can still connect.
+- There is no TLS termination in the application, durable audit trail,
+  external production monitoring, or deployment hardening. If deployed behind
+  a reverse proxy, TLS and access controls must be configured there and the
+  loopback services must not be reachable from untrusted networks.
 - A compromised browser, extension, local process, dependency, or provider is
   outside this prototype's protections. Form values necessarily exist in
   browser memory while being entered; users must not enter real financial or
@@ -110,6 +121,7 @@ dependency; the subsequent full `npm audit` reported zero vulnerabilities.
 
 Security-specific tests cover disallowed WebSocket origins, non-loopback bind
 rejection, forged eligibility without a server-scored trigger, one-time
-eligibility use, prompt-injection-shaped context, and oversized model output.
-Existing contract, telemetry, generation, and renderer tests cover the
-remaining boundaries listed above.
+eligibility use, prompt-injection-shaped context, oversized model output, and
+HTTP preview request validation, origin checks, rate limiting, and bearer
+authentication. Existing contract, telemetry, generation, and renderer tests
+cover the remaining boundaries listed above.

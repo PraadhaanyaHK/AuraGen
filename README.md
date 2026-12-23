@@ -85,8 +85,9 @@ npm install
 # Terminal 1
 npm run dev:ws
 # Terminal 2
-npm run dev
 npm run dev:api
+# Terminal 3
+npm run dev
 npm run typecheck
 npm run lint
 npm test
@@ -95,11 +96,23 @@ npm run audit:demo
 npm run measure:latency -- 21
 ```
 
-Run the WebSocket service and Vite frontend in separate terminals. The
-service listens on `127.0.0.1:8081` by default; configure it with
-`TELEMETRY_WS_HOST` and `TELEMETRY_WS_PORT`. Set
+Run the WebSocket service, HTTP API, and Vite frontend in separate terminals.
+The WebSocket service listens on `127.0.0.1:8081` by default; configure it
+with `TELEMETRY_WS_HOST` and `TELEMETRY_WS_PORT`. Set
 `VITE_TELEMETRY_WS_URL` to override the frontend WebSocket URL. The frontend
 continues to work if the service is unavailable and reconnects automatically.
+The loopback-only HTTP API listens on `127.0.0.1:3001`; configure it with
+`AURAGEN_API_HOST` (loopback addresses only) and `AURAGEN_API_PORT`.
+
+`GET /health` returns service health. `POST /api/plan-preview` accepts only an
+empty JSON object (`{}`) and returns the deterministic approved-field plan.
+It never accepts form values, metadata, or caller-provided friction and never
+calls a live provider. Preview requests are limited to 60 per minute per
+client address. When `NODE_ENV=production`, the API requires
+`AURAGEN_API_TOKEN` with at least 32 bytes; keep it in the server environment
+and never commit it. The API and WebSocket services bind only to loopback. For
+deployment, terminate TLS at a trusted reverse proxy and keep both backend
+ports inaccessible from untrusted networks.
 
 ### Optional live generation provider
 
@@ -128,7 +141,8 @@ retained when switching layouts.
 
 ### Reproduce the adaptive flow in mock mode
 
-1. Run `npm run dev:ws` in one terminal and `npm run dev` in another.
+1. Run `npm run dev:ws`, `npm run dev:api`, and `npm run dev` in separate
+   terminals.
 2. Keep `AURAGEN_GENERATION_MODE` unset or set it to `mock`; no API key is required.
 3. Open the Vite URL and interact with the synthetic form.
 4. The WebSocket sends aggregate telemetry only. A high score requires two
@@ -151,11 +165,8 @@ selected AST findings. `auditJavaScriptSource` is available from
 it is an educational static-analysis example, not a security boundary or a
 replacement for the renderer's Zod validation and application-owned fields.
 
-The API listens on `http://127.0.0.1:3001` by default; `PORT` may override the
-port. Check `GET /health`. `POST /api/generate` accepts a JSON object with the
-canonical `metadata` object and a `frictionReasons` array. The server rejects
-additional properties, including form values. `npm run build` also compiles
-the API; after building, `npm run start:api` runs the compiled service.
+`npm run build` compiles both the API and frontend. After building,
+`npm run start:api` runs the compiled API service.
 
 The AST audit is an internal module and is not exposed as a browser endpoint.
 Its report is static analysis only, not a security guarantee or permission to
