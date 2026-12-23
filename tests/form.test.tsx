@@ -501,6 +501,7 @@ describe("synthetic personal loan form", () => {
       (message) => message.event === "adaptation.request",
     );
     expect(request).toBeDefined();
+    expect(request.payload.consecutiveHighWindows).toBeGreaterThanOrEqual(2);
     act(() => {
       socket?.receive({
         protocolVersion: "1.1",

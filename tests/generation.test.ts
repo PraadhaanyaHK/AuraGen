@@ -51,6 +51,36 @@ const validModelPlan = {
 };
 
 describe("structured generation pipeline", () => {
+  it("reports generation and validation durations separately in both modes", async () => {
+    const mockStages: Array<[string, number]> = [];
+    await generateAdaptiveUiPlan(input, {
+      mode: "mock",
+      onStageDuration: (stage, durationMs) =>
+        mockStages.push([stage, durationMs]),
+    });
+
+    const liveStages: Array<[string, number]> = [];
+    await generateAdaptiveUiPlan(input, {
+      mode: "live",
+      provider: providerReturning(validModelPlan),
+      apiKey: "test-key",
+      onStageDuration: (stage, durationMs) =>
+        liveStages.push([stage, durationMs]),
+    });
+
+    for (const stages of [mockStages, liveStages]) {
+      expect(stages.map(([stage]) => stage)).toEqual([
+        "model-generation",
+        "validation",
+      ]);
+      expect(
+        stages.every(
+          ([, durationMs]) => Number.isFinite(durationMs) && durationMs >= 0,
+        ),
+      ).toBe(true);
+    }
+  });
+
   it("uses the deterministic mock without credentials", async () => {
     const result = await generateAdaptiveUiPlan(input, { mode: "mock" });
 

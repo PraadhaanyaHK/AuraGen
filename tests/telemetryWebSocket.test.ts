@@ -96,12 +96,16 @@ describe("telemetry WebSocket integration", () => {
     generatePlan?: NonNullable<
       Parameters<typeof startTelemetryWebSocketServer>[0]["generatePlan"]
     >,
+    onAdaptationPerformance?: NonNullable<
+      Parameters<typeof startTelemetryWebSocketServer>[0]["onAdaptationPerformance"]
+    >,
   ) {
     server = await startTelemetryWebSocketServer({
       host: "127.0.0.1",
       port: 0,
       now,
       generatePlan,
+      onAdaptationPerformance,
     });
     const address = server.address();
     if (address === null || typeof address === "string") {
@@ -332,11 +336,33 @@ describe("telemetry WebSocket integration", () => {
   it("returns a validated mock adaptation plan for an eligible adaptation request", async () => {
     let now = 1_000_000;
     let generationScore: number | undefined;
+    let performanceRecord:
+      | Parameters<
+          NonNullable<
+            Parameters<typeof startTelemetryWebSocketServer>[0]["onAdaptationPerformance"]
+          >
+        >[0]
+      | undefined;
+    let resolvePerformanceRecord:
+      | ((record: NonNullable<typeof performanceRecord>) => void)
+      | undefined;
+    const performanceRecordPromise = new Promise<
+      NonNullable<typeof performanceRecord>
+    >((resolve) => {
+      resolvePerformanceRecord = resolve;
+    });
     const socket = await connect(
       () => now,
-      async (input) => {
+      async (input, options) => {
         generationScore = input.frictionScore?.score;
-        return generateAdaptiveUiPlan(input, { mode: "mock" });
+        return generateAdaptiveUiPlan(input, {
+          mode: "mock",
+          onStageDuration: options?.onStageDuration,
+        });
+      },
+      (record) => {
+        performanceRecord = record;
+        resolvePerformanceRecord?.(record);
       },
     );
     const highCounts = {
@@ -388,6 +414,35 @@ describe("telemetry WebSocket integration", () => {
       },
     });
     expect(generationScore).toBe(second.payload.score);
+    const measured = await performanceRecordPromise;
+    expect(measured).toMatchObject({
+      requestId,
+      mode: "mock",
+      model: "deterministic-mock",
+      delivered: true,
+    });
+    expect(Object.keys(measured).sort()).toEqual(
+      [
+        "acceptedAtEpochMs",
+        "delivered",
+        "mode",
+        "model",
+        "modelGenerationMs",
+        "requestId",
+        "requestProcessingMs",
+        "responseDeliveryMs",
+        "validationMs",
+      ].sort(),
+    );
+    expect(measured.acceptedAtEpochMs).toBeGreaterThan(0);
+    expect(
+      [
+        measured.requestProcessingMs,
+        measured.modelGenerationMs,
+        measured.validationMs,
+        measured.responseDeliveryMs,
+      ].every((durationMs) => Number.isFinite(durationMs) && durationMs >= 0),
+    ).toBe(true);
     expect(
       await sendAndRead(socket, {
         ...adaptationRequest,

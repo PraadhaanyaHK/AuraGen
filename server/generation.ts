@@ -1,4 +1,5 @@
 import { ChatOpenAI } from "@langchain/openai";
+import { performance } from "node:perf_hooks";
 import {
   ADAPTIVE_UI_SCHEMA_VERSION,
   FINANCIAL_FORM_ID,
@@ -14,7 +15,7 @@ import { z } from "zod";
 const GENERATION_TIMEOUT_MS = 15_000;
 const GENERATION_RETRY_DELAY_MS = 100;
 const DEFAULT_MAX_RETRIES = 1;
-const DEFAULT_MODEL = "gpt-4o";
+export const DEFAULT_GENERATION_MODEL = "gpt-4o";
 const MAX_MODEL_OUTPUT_BYTES = 16 * 1024;
 const MAX_PROVIDER_COMPLETION_TOKENS = 512;
 const approvedFieldIds = FINANCIAL_FORM_METADATA.fields.map(({ id }) => id) as [
@@ -57,6 +58,19 @@ export type GenerationInput = {
     readonly title: string;
     readonly stepTitles: readonly string[];
   } | null;
+};
+
+export type GenerationStage = "model-generation" | "validation";
+
+export type GenerationOptions = {
+  mode?: "mock" | "live";
+  apiKey?: string;
+  model?: string;
+  timeoutMs?: number;
+  maxRetries?: number;
+  retryDelayMs?: number;
+  provider?: GenerationProvider;
+  onStageDuration?: (stage: GenerationStage, durationMs: number) => void;
 };
 
 export type GenerationPayload = {
@@ -149,8 +163,8 @@ export function createGenerationPayload(
   };
 }
 
-function createMockPlan(): AdaptiveUiPlan {
-  return validateAdaptiveUiPlan({
+function createMockPlanCandidate() {
+  return {
     schemaVersion: ADAPTIVE_UI_SCHEMA_VERSION,
     title: "A simpler way to review your demo details",
     introduction:
@@ -163,7 +177,11 @@ function createMockPlan(): AdaptiveUiPlan {
         (field) => field.section === section,
       ).map(({ id }) => id),
     })),
-  });
+  };
+}
+
+function createMockPlan(): AdaptiveUiPlan {
+  return validateAdaptiveUiPlan(createMockPlanCandidate());
 }
 
 function toAdaptiveUiPlan(input: unknown): AdaptiveUiPlan {
@@ -252,7 +270,7 @@ export function createLiveGenerationProvider(config: {
 }): GenerationProvider {
   const model = new ChatOpenAI({
     apiKey: config.apiKey,
-    model: config.model ?? DEFAULT_MODEL,
+    model: config.model ?? DEFAULT_GENERATION_MODEL,
     maxTokens: MAX_PROVIDER_COMPLETION_TOKENS,
   }).withStructuredOutput(ModelPlanSchema, {
     name: "auragen_adaptive_ui_plan",
@@ -309,21 +327,25 @@ async function withTimeout<T>(
 
 export async function generateAdaptiveUiPlan(
   input: GenerationInput,
-  options: {
-    mode?: "mock" | "live";
-    apiKey?: string;
-    model?: string;
-    timeoutMs?: number;
-    maxRetries?: number;
-    retryDelayMs?: number;
-    provider?: GenerationProvider;
-  } = {},
+  options: GenerationOptions = {},
 ): Promise<GenerationResult> {
   const mode =
     options.mode ??
     (process.env.AURAGEN_GENERATION_MODE === "live" ? "live" : "mock");
   if (mode === "mock") {
-    return { plan: createMockPlan(), mode, fallback: false };
+    const generationStartedAt = performance.now();
+    const candidate = createMockPlanCandidate();
+    options.onStageDuration?.(
+      "model-generation",
+      performance.now() - generationStartedAt,
+    );
+    const validationStartedAt = performance.now();
+    const plan = validateAdaptiveUiPlan(candidate);
+    options.onStageDuration?.(
+      "validation",
+      performance.now() - validationStartedAt,
+    );
+    return { plan, mode, fallback: false };
   }
 
   const payload = createGenerationPayload(input);
@@ -340,7 +362,10 @@ export async function generateAdaptiveUiPlan(
     options.provider ??
     createLiveGenerationProvider({
       apiKey: apiKey!,
-      model: options.model ?? process.env.OPENAI_MODEL ?? DEFAULT_MODEL,
+      model:
+        options.model ??
+        process.env.OPENAI_MODEL ??
+        DEFAULT_GENERATION_MODEL,
     });
 
   const maxRetries = Math.max(
@@ -352,6 +377,7 @@ export async function generateAdaptiveUiPlan(
     Math.min(5_000, options.retryDelayMs ?? GENERATION_RETRY_DELAY_MS),
   );
   let raw: unknown;
+  const generationStartedAt = performance.now();
   for (let attempt = 0; attempt <= maxRetries; attempt += 1) {
     try {
       raw = await withTimeout(
@@ -362,6 +388,10 @@ export async function generateAdaptiveUiPlan(
     } catch (error) {
       const retryable = isRetryableProviderFailure(error);
       if (!retryable || attempt === maxRetries) {
+        options.onStageDuration?.(
+          "model-generation",
+          performance.now() - generationStartedAt,
+        );
         return safeFailure(
           mode,
           error instanceof GenerationTimeoutError ? "timeout" : "provider-failure",
@@ -377,13 +407,27 @@ export async function generateAdaptiveUiPlan(
     }
   }
 
+  options.onStageDuration?.(
+    "model-generation",
+    performance.now() - generationStartedAt,
+  );
+  const validationStartedAt = performance.now();
   try {
+    const plan = toAdaptiveUiPlan(raw);
+    options.onStageDuration?.(
+      "validation",
+      performance.now() - validationStartedAt,
+    );
     return {
-      plan: toAdaptiveUiPlan(raw),
+      plan,
       mode,
       fallback: false,
     };
   } catch {
+    options.onStageDuration?.(
+      "validation",
+      performance.now() - validationStartedAt,
+    );
     return safeFailure(
       mode,
       "invalid-output",

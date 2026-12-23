@@ -1,4 +1,5 @@
 import { WebSocket, WebSocketServer, type RawData } from "ws";
+import { performance } from "node:perf_hooks";
 import {
   CONTRACT_VERSION,
   MAX_WEBSOCKET_MESSAGE_BYTES,
@@ -14,7 +15,11 @@ import {
   evaluateAdaptationTrigger,
   scoreInteractionFriction,
 } from "../src/friction.js";
-import { generateAdaptiveUiPlan } from "./generation.js";
+import {
+  DEFAULT_GENERATION_MODEL,
+  generateAdaptiveUiPlan,
+  type GenerationStage,
+} from "./generation.js";
 
 const REQUEST_ID_CACHE_SIZE = 256;
 const MAX_TELEMETRY_AGE_MS = 60_000;
@@ -32,6 +37,21 @@ export type TelemetryServerOptions = {
   now?: () => number;
   allowedOrigins?: readonly string[];
   generatePlan?: typeof generateAdaptiveUiPlan;
+  onAdaptationPerformance?: (
+    record: AdaptationPerformanceRecord,
+  ) => void;
+};
+
+export type AdaptationPerformanceRecord = {
+  requestId: string;
+  acceptedAtEpochMs: number;
+  requestProcessingMs: number;
+  modelGenerationMs: number;
+  validationMs: number;
+  responseDeliveryMs: number;
+  mode: "mock" | "live";
+  model: string;
+  delivered: boolean;
 };
 
 function isLoopbackHost(host: string): boolean {
@@ -101,6 +121,7 @@ export function createTelemetryWebSocketServer({
   now = Date.now,
   allowedOrigins = DEFAULT_ALLOWED_ORIGINS,
   generatePlan = generateAdaptiveUiPlan,
+  onAdaptationPerformance,
 }: TelemetryServerOptions): WebSocketServer {
   if (!isLoopbackHost(host)) {
     throw new RangeError(
@@ -178,6 +199,10 @@ export function createTelemetryWebSocketServer({
           );
           return;
         }
+        const acceptedAt = performance.now();
+        const acceptedAtEpochMs = Date.now();
+        let modelGenerationMs = 0;
+        let validationMs = 0;
         const frictionReasons = [
           ...friction.observedSignals,
           ...friction.explanations
@@ -188,17 +213,29 @@ export function createTelemetryWebSocketServer({
           .filter((feature) => feature.included && feature.count > 0)
           .map((feature) => feature.explanation)
           .slice(0, 6);
-        void generatePlan({
-          frictionReasons,
-          frictionScore: {
-            score: friction.score,
-            level: friction.level,
-            observedSignals: friction.observedSignals,
-            relevantExplanations,
+        const requestProcessingMs = performance.now() - acceptedAt;
+        void generatePlan(
+          {
+            frictionReasons,
+            frictionScore: {
+              score: friction.score,
+              level: friction.level,
+              observedSignals: friction.observedSignals,
+              relevantExplanations,
+            },
+            presentationMode: message.payload.presentationMode,
+            previousPlan: message.payload.previousPlan,
           },
-          presentationMode: message.payload.presentationMode,
-          previousPlan: message.payload.previousPlan,
-        })
+          {
+            onStageDuration: (stage: GenerationStage, durationMs) => {
+              if (stage === "model-generation") {
+                modelGenerationMs = durationMs;
+              } else {
+                validationMs = durationMs;
+              }
+            },
+          },
+        )
           .then((result) => {
             if (socket.readyState !== WebSocket.OPEN) {
               return;
@@ -223,7 +260,25 @@ export function createTelemetryWebSocketServer({
               event: "adaptation.plan",
               payload: result.plan,
             };
-            socket.send(JSON.stringify(response));
+            const responseDeliveryStartedAt = performance.now();
+            socket.send(JSON.stringify(response), (error) => {
+              onAdaptationPerformance?.({
+                requestId: message.requestId,
+                acceptedAtEpochMs,
+                requestProcessingMs,
+                modelGenerationMs,
+                validationMs,
+                responseDeliveryMs:
+                  performance.now() - responseDeliveryStartedAt,
+                mode: result.mode,
+                model:
+                  result.mode === "mock"
+                    ? "deterministic-mock"
+                    : process.env.OPENAI_MODEL ??
+                      DEFAULT_GENERATION_MODEL,
+                delivered: !error,
+              });
+            });
           })
           .catch(() => {
             console.warn("Adaptive generation failed", {

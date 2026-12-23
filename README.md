@@ -45,26 +45,35 @@ These are sequential workstreams for one developer, not separate team owners.
 
 ## Current repository stage
 
-The repository includes shared contracts, the original synthetic form
-renderer, and a separate telemetry WebSocket service:
+The repository includes the complete synthetic research prototype across the
+friction engine, constrained generation, shared contracts, and adaptive
+renderer:
 
 - The canonical ten-field synthetic form catalogue and safe metadata shape.
 - Versioned Zod contracts for telemetry, friction responses, adaptation
   requests, adaptive UI plans, WebSocket messages, and errors.
-- Provisional Interaction Friction Score calculation with explained features,
+- Provisional Interaction Friction Score calculation with explanations,
   consecutive-window trigger guards, cooldown, manual simplification, and
   restore suppression.
-- A 16 KiB WebSocket message limit and exact-once field coverage validation.
-- An original four-section React form and a temporary wizard preview. Both use
-  one React Hook Form instance and the same approved field-component registry.
+- A loopback-only telemetry WebSocket service with a 16 KiB message limit,
+  aggregate-only payload validation, and server-authorized generation.
+- A deterministic mock-first, server-only provider adapter with timeouts,
+  bounded retries, validated plans, and safe fallback behavior.
+- An original four-section React form and a plan-driven 3–5 step wizard. Both
+  use one React Hook Form instance and the same approved field registry.
+- A separate Babel AST static-audit demo. It parses JavaScript/JSX without
+  executing it and reports selected suspicious constructs; it is not a
+  security guarantee or part of the runtime renderer.
+- Opt-in adaptation latency diagnostics and a repeatable mock WebSocket
+  benchmark. See [docs/PERFORMANCE_LATENCY_REPORT.md](docs/PERFORMANCE_LATENCY_REPORT.md).
 - Contract documentation, a portable adaptive-plan JSON Schema, and focused
-  contract and renderer tests.
+  contract, integration, accessibility, audit, and renderer tests.
 
-The WebSocket telemetry service scores aggregate summaries and returns the
-provisional friction response. It runs separately from the Vite frontend.
-The server-side generation pipeline is mock-first and can optionally use a
-configured LangChain/OpenAI provider. Provisional score weights and trigger
-thresholds are documented in
+The WebSocket service scores aggregate summaries and returns a friction
+response. It runs separately from the Vite frontend. The server-side
+generation pipeline is mock-first and can optionally use a configured
+LangChain/OpenAI provider. Provisional score weights and trigger thresholds
+are documented in
 [docs/FRICTION_SCORING.md](docs/FRICTION_SCORING.md).
 
 ## Development
@@ -81,6 +90,8 @@ npm run typecheck
 npm run lint
 npm test
 npm run build
+npm run audit:demo
+npm run measure:latency -- 21
 ```
 
 Run the WebSocket service and Vite frontend in separate terminals. The
@@ -108,11 +119,11 @@ falls back to the deterministic approved-field plan on missing credentials,
 provider errors, timeouts, or malformed output.
 
 Open the local URL printed by Vite (by default
-`http://127.0.0.1:5173/`) to see the original form. Use the **Wizard preview**
-switch above the form to preview the temporary step-by-step layout, or choose
-**Simplify now** for a manual simplification. Automatic simplification can be
-paused with its checkbox; restoring the original layout suppresses the current
-window. The same form values are retained when switching layouts.
+`http://127.0.0.1:5173/`) to see the original form. Use the layout switch to
+preview the wizard, or choose **Simplify now** for manual simplification.
+Automatic simplification can be paused with its checkbox; restoring the
+original layout suppresses the current window. The same form values are
+retained when switching layouts.
 
 ### Reproduce the adaptive flow in mock mode
 
@@ -130,6 +141,14 @@ window. The same form values are retained when switching layouts.
 
 If generation is unavailable or malformed, the browser keeps the prebuilt
 fallback wizard and the original form remains usable.
+
+### Static source-audit demonstration
+
+Run `npm run audit:demo` to parse a fixed JavaScript/JSX sample and print
+selected AST findings. `auditJavaScriptSource` is available from
+`server/audit.ts` for local tests and tools. The audit never executes source;
+it is an educational static-analysis example, not a security boundary or a
+replacement for the renderer's Zod validation and application-owned fields.
 
 See [docs/CONTRACTS.md](docs/CONTRACTS.md) for message ownership, event names,
 versioning, and payload boundaries. See

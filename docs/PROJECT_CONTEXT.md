@@ -77,8 +77,12 @@ field registry. Local provisional friction scoring and automatic/manual
 adaptation triggers are implemented. A loopback-only WebSocket service scores
 aggregate summaries and, when eligible, returns a validated data-only plan.
 Deterministic mock generation is the default; an optional server-side live
-provider requires explicit configuration. The broader production API and the
-separate Babel AST static-analysis demonstration remain unimplemented.
+provider requires explicit configuration. The separate Babel AST audit is an
+educational, static-only demo and is not a runtime security boundary. The
+project scope is the local synthetic research prototype; production hosting,
+TLS, authentication, rate limiting, durable storage, and participant studies
+are not implemented. The performance report does not establish a stable
+end-to-end latency percentile.
 
 Use Node.js 20+ and npm 10+. Common checks:
 

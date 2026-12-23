@@ -10,6 +10,7 @@ import {
   type AdaptiveUiPlan,
 } from "./contracts.js";
 import { TELEMETRY_SUMMARY_INTERVAL_MS } from "./telemetry.js";
+import { markAdaptationPerformance } from "./adaptationPerformance.js";
 
 export type TelemetryConnectionStatus =
   | "connecting"
@@ -148,6 +149,7 @@ export function useTelemetrySocket(summary: TelemetrySummary): {
           },
         }),
       );
+      markAdaptationPerformance(requestId, "request-sent");
       adaptationResponseTimerRef.current = window.setTimeout(() => {
         if (pendingAdaptationRequestRef.current === requestId) {
           pendingAdaptationRequestRef.current = null;
@@ -244,6 +246,7 @@ export function useTelemetrySocket(summary: TelemetrySummary): {
               if (message.requestId !== latestAdaptationRequestRef.current) {
                 return;
               }
+              markAdaptationPerformance(message.requestId, "response-received");
               pendingAdaptationRequestRef.current = null;
               if (adaptationResponseTimerRef.current !== undefined) {
                 window.clearTimeout(adaptationResponseTimerRef.current);
