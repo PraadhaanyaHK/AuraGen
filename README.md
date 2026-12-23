@@ -32,7 +32,7 @@ lender, or process real financial records.
 ## Four logical workstreams
 
 1. **Friction Engine** — privacy-conscious interaction summaries, explainable
-   IFS, trigger guards, and later WebSocket integration.
+   IFS, trigger guards, and the aggregate-summary WebSocket connection.
 2. **Code-Gen Agent** — API and WebSocket gateway, mock-first structured plan
    generation, and a server-side provider adapter.
 3. **Schema and Security Gate** — shared TypeScript/Zod contracts,
@@ -45,27 +45,36 @@ These are sequential workstreams for one developer, not separate team owners.
 
 ## Current repository stage
 
-The repository includes the Week 1 shared contracts and the original synthetic
-form renderer:
+The repository includes the complete synthetic research prototype across the
+friction engine, constrained generation, shared contracts, and adaptive
+renderer:
 
 - The canonical ten-field synthetic form catalogue and safe metadata shape.
 - Versioned Zod contracts for telemetry, friction responses, adaptation
   requests, adaptive UI plans, WebSocket messages, and errors.
-- A 16 KiB WebSocket message limit and exact-once field coverage validation.
-- A Node.js/Express API with `/health` and strict `POST /api/generate`
-  endpoints, plus a bounded `ws` server skeleton at `/ws`.
-- A deterministic mock plan provider used by default. Generation accepts
-  approved form metadata and aggregate friction reasons only; it never accepts
-  form values and does not require a live provider key.
-- A Babel JavaScript/JSX AST audit module for static analysis only. Audited
-  source is parsed and traversed, never executed.
-- An original four-section React form and a temporary wizard preview. Both use
-  one React Hook Form instance and the same approved field-component registry.
+- Provisional Interaction Friction Score calculation with explanations,
+  consecutive-window trigger guards, cooldown, manual simplification, and
+  restore suppression.
+- A loopback-only telemetry WebSocket service with a 16 KiB message limit,
+  aggregate-only payload validation, and server-authorized generation.
+- A deterministic mock-first, server-only provider adapter with timeouts,
+  bounded retries, validated plans, and safe fallback behavior.
+- An original four-section React form and a plan-driven 3–5 step wizard. Both
+  use one React Hook Form instance and the same approved field registry.
+- A separate Babel AST static-audit demo. It parses JavaScript/JSX without
+  executing it and reports selected suspicious constructs; it is not a
+  security guarantee or part of the runtime renderer.
+- Opt-in adaptation latency diagnostics and a repeatable mock WebSocket
+  benchmark. See [docs/PERFORMANCE_LATENCY_REPORT.md](docs/PERFORMANCE_LATENCY_REPORT.md).
 - Contract documentation, a portable adaptive-plan JSON Schema, and focused
-  contract, backend, AST-audit, and renderer tests.
+  contract, integration, accessibility, audit, and renderer tests.
 
-Friction scoring, browser-to-backend integration, and live generation are not
-implemented yet.
+The WebSocket service scores aggregate summaries and returns a friction
+response. It runs separately from the Vite frontend. The server-side
+generation pipeline is mock-first and can optionally use a configured
+LangChain/OpenAI provider. Provisional score weights and trigger thresholds
+are documented in
+[docs/FRICTION_SCORING.md](docs/FRICTION_SCORING.md).
 
 ## Development
 
@@ -73,19 +82,74 @@ Requirements: Node.js 20 or newer and npm 10 or newer.
 
 ```sh
 npm install
+# Terminal 1
+npm run dev:ws
+# Terminal 2
 npm run dev
 npm run dev:api
 npm run typecheck
 npm run lint
 npm test
 npm run build
+npm run audit:demo
+npm run measure:latency -- 21
 ```
 
-Run `npm run dev` and `npm run dev:api` in separate terminals. Open the local
-URL printed by Vite (by default
-`http://127.0.0.1:5173/`) to see the original form. Use the **Wizard preview**
-switch above the form to preview the temporary step-by-step layout; the same
-form values are retained when switching layouts.
+Run the WebSocket service and Vite frontend in separate terminals. The
+service listens on `127.0.0.1:8081` by default; configure it with
+`TELEMETRY_WS_HOST` and `TELEMETRY_WS_PORT`. Set
+`VITE_TELEMETRY_WS_URL` to override the frontend WebSocket URL. The frontend
+continues to work if the service is unavailable and reconnects automatically.
+
+### Optional live generation provider
+
+Generation is deterministic mock mode by default and does not require an API
+key. To enable the server-side LangChain/OpenAI adapter, set these variables
+only in the server process environment:
+
+```sh
+AURAGEN_GENERATION_MODE=live
+OPENAI_API_KEY=your-server-side-key
+OPENAI_MODEL=gpt-4o
+```
+
+Never use a `VITE_` variable for the key or commit it to source control. The
+adapter sends only the form ID, schema version, approved field metadata, and
+aggregate friction reasons. It validates the provider response with Zod and
+falls back to the deterministic approved-field plan on missing credentials,
+provider errors, timeouts, or malformed output.
+
+Open the local URL printed by Vite (by default
+`http://127.0.0.1:5173/`) to see the original form. Use the layout switch to
+preview the wizard, or choose **Simplify now** for manual simplification.
+Automatic simplification can be paused with its checkbox; restoring the
+original layout suppresses the current window. The same form values are
+retained when switching layouts.
+
+### Reproduce the adaptive flow in mock mode
+
+1. Run `npm run dev:ws` in one terminal and `npm run dev` in another.
+2. Keep `AURAGEN_GENERATION_MODE` unset or set it to `mock`; no API key is required.
+3. Open the Vite URL and interact with the synthetic form.
+4. The WebSocket sends aggregate telemetry only. A high score requires two
+   consecutive qualifying windows and an independent task signal.
+5. When eligible, the service creates an adaptation request and returns the
+   deterministic mock plan through `adaptation.plan`.
+6. The browser validates the plan again and renders only the approved
+   application-owned field components in 3–5 wizard steps.
+7. Use Back, Next, Restore original, or Reset fields. Switching layouts never
+   refreshes the page or clears form values.
+
+If generation is unavailable or malformed, the browser keeps the prebuilt
+fallback wizard and the original form remains usable.
+
+### Static source-audit demonstration
+
+Run `npm run audit:demo` to parse a fixed JavaScript/JSX sample and print
+selected AST findings. `auditJavaScriptSource` is available from
+`server/audit.ts` for local tests and tools. The audit never executes source;
+it is an educational static-analysis example, not a security boundary or a
+replacement for the renderer's Zod validation and application-owned fields.
 
 The API listens on `http://127.0.0.1:3001` by default; `PORT` may override the
 port. Check `GET /health`. `POST /api/generate` accepts a JSON object with the

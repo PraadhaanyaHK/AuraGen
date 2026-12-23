@@ -7,7 +7,9 @@ second field catalogue in an app or service.
 
 ## Contract and protocol versions
 
-- `CONTRACT_VERSION` (`1.0`) versions WebSocket envelopes.
+- `CONTRACT_VERSION` (`1.1`) versions WebSocket envelopes and their payload
+  shapes. Version 1.1 adds the prolonged-unchanged-hesitation telemetry count
+  and explained friction-score eligibility.
 - `ADAPTIVE_UI_SCHEMA_VERSION` (`1.0`) versions the approved form metadata and
   adaptive UI plan.
 - Envelopes with an unsupported protocol version and plans with an unsupported
@@ -31,26 +33,34 @@ definition.
 
 ## Telemetry summary
 
-The browser sends `TelemetrySummary` to the backend. It describes one 30-second
-window using bounded aggregate counters only. It must not contain field values,
-typed characters, personal identifiers or raw pointer coordinates. Counts are
-bounded to 0–1000; the window end cannot precede its start.
+The browser produces a local `TelemetrySummary` for one 30-second window using
+aggregate counters only. It sends one summary every five seconds to the
+separate WebSocket service; no individual browser events are transmitted. The
+summary must not contain field values, typed characters, personal identifiers
+or raw pointer coordinates. Counts are bounded to 0–1000; the window end
+cannot precede its start.
+The `prolongedUnchangedHesitations` counter records focus durations of at least
+12 seconds only when the field blurs without a value change; the original
+focus-to-first-change duration aggregate remains separate.
 
 ## Friction score response
 
-The backend sends `FrictionScoreResponse` to the browser. The score is an
-integer from 0 to 100 with bands 0–34 low, 35–59 moderate and 60–100 high.
-Feature values are normalized to 0–1. Adaptation eligibility cannot be true
-for a non-high score. The schema defines the response shape, not the scoring
-algorithm or trigger implementation.
+The `FrictionScoreResponse` contains a provisional, deterministic Interaction
+Friction Score, normalized feature values, per-feature explanations, and
+automatic/manual trigger eligibility. It is not a probability or a direct
+measure of emotion. Scoring weights, normalization counts, thresholds, and
+trigger behavior are documented in [FRICTION_SCORING.md](./FRICTION_SCORING.md).
+Automatic eligibility requires two consecutive high windows, an independent
+task signal, no active cooldown, no user override, and no restore suppression.
 
 ## Adaptation request
 
-The browser sends `AdaptationRequest` to the backend when the later trigger
-logic has enough evidence. It contains approved metadata, aggregate telemetry,
+The `AdaptationRequest` contract is reserved for a future generation
+integration. The telemetry service currently returns trigger eligibility in
+the friction score response and does not send or accept adaptation requests.
+When enabled, the request must contain approved metadata, aggregate telemetry,
 the friction response, at least two consecutive high windows, and one
-independent task signal. It contains no form values. The schema validates
-eligibility but does not implement trigger guards.
+independent task signal. It must not contain form values.
 
 ## Adaptive UI plan
 
@@ -66,12 +76,14 @@ validation, required status, executable code, styling, submission behavior or
 financial logic. Renderers must resolve IDs through the approved component
 registry.
 
-The API's `POST /api/generate` body is a strict object containing only
-`metadata` (the canonical `FinancialFormMetadata`) and `frictionReasons` (a
-unique list of aggregate reason codes). The mock provider is the default.
-Generation validates the input, parses the resulting plan with
-`AdaptiveUiPlanSchema`, and checks exact-once field coverage before returning
-it. No endpoint accepts entered form values.
+The server generation adapter is mock-first. Live mode uses the server-side
+`OPENAI_API_KEY` and optional `OPENAI_MODEL` (`gpt-4o` by default), sends only
+the form ID, schema version, approved field metadata, and aggregate friction
+reasons, and requests a LangChain structured output schema. The response is
+still parsed through Zod and the exact-once invariant. Missing credentials,
+provider errors, timeouts, and malformed responses return a safe deterministic
+fallback rather than breaking mock mode. No form values are sent to the
+provider.
 
 ## WebSocket message envelopes
 
@@ -81,9 +93,9 @@ and additional properties are rejected.
 
 | Direction | Event | Payload | Sender → consumer |
 |---|---|---|---|
-| Client → server | `telemetry.summary` | `TelemetrySummary` | Browser → API |
-| Client → server | `adaptation.request` | `AdaptationRequest` | Browser → API |
-| Server → client | `friction.score` | `FrictionScoreResponse` | API → browser |
+| Client → server | `telemetry.summary` | `TelemetrySummary` | Browser → WebSocket service |
+| Client → server | `adaptation.request` | `AdaptationRequest` | Reserved; not enabled by the telemetry service |
+| Server → client | `friction.score` | `FrictionScoreResponse` | WebSocket service → browser |
 | Server → client | `adaptation.plan` | `AdaptiveUiPlan` | API → browser |
 | Server → client | `error` | `StandardErrorResponse` | API → browser |
 
@@ -105,6 +117,13 @@ network-capable calls, and suspicious JSX. Its output is explicitly
 **static analysis only**. Audited source is never executed, evaluated, or
 treated as safe based on a successful report.
 
+The telemetry service scopes trigger hysteresis and duplicate request tracking
+to the live socket session and keeps no telemetry on disk. Request IDs are
+echoed for response correlation; stale summaries are rejected. The browser
+ignores responses for a superseded request or connection and retries after a
+disconnect. Automatic adaptation eligibility is returned in the score
+response; the separate adaptation/generation request is not enabled here.
+
 ## Standard error response
 
 The server sends `StandardErrorResponse` in the `error` event. It contains a
@@ -117,8 +136,8 @@ output.
 | Contract | Defined/validated in | Producer | Consumer |
 |---|---|---|---|
 | Field catalogue and metadata | `src/contracts.ts` | Shared package | Web app, API, generator |
-| Telemetry summary | `src/contracts.ts` | Web app | API / friction engine |
-| Friction response | `src/contracts.ts` | API / friction engine | Web app |
+| Telemetry summary | `src/contracts.ts` | Web app | WebSocket service / friction engine |
+| Friction response | `src/contracts.ts` | WebSocket service / friction engine | Web app |
 | Adaptation request | `src/contracts.ts` | Web app | API / generation service |
 | Adaptive UI plan and coverage gate | `src/contracts.ts`, JSON Schema | Generation service | API and web renderer |
 | Message envelopes and errors | `src/contracts.ts` | Web app / API | API / web app |

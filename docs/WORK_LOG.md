@@ -52,27 +52,254 @@ It is not a verbatim transcript.
   wizard-step validation attempt (not once per invalid field in a submission).
 - Added deterministic timestamped event helpers and focused tests.
 
-## Week 2 - Task 1D: Backend foundation and security prototypes
+## Week 2 - Day 2 - Task 2A: Interaction friction score and trigger
 
-- Added a Node.js/Express API with `/health`, strict `/api/generate`, and a
-  `/ws` skeleton using `ws`, 16 KiB frame limits, Zod message validation, and
-  an integration hook.
-- Added a strict generator input containing canonical form metadata and
-  aggregate friction reasons only. The deterministic mock provider remains
-  the default; generated plans pass the shared Zod schema and exact-once field
-  coverage check before returning. No live key or browser secret is required.
-- Added malformed plan fixtures and backend/API tests, including rejection of
-  value-bearing or extra-property generation requests.
-- Added an internal Babel Parser/Traverse audit for JavaScript/JSX syntax and
-  selected suspicious constructs. The report is static analysis only; audited
-  source is never executed.
-- Updated API build/run scripts, setup docs, and contract documentation.
-- Verification: `npm test` (34 tests), `npm run typecheck`, `npm run lint`,
-  `npm run build`, and compiled API health/generation plus AST smoke checks all
-  passed. `npm audit --omit=dev` reported no production advisories; the full
-  dependency tree has seven moderate development-dependency advisories.
+- Added a deterministic, provisional IFS formula with centralized weights,
+  normalization counts, score bands, click/hesitation thresholds, pointer
+  sample minimum, window continuity, and cooldown policy. The WebSocket
+  contract version was raised to 1.1 for the new telemetry and score response
+  fields.
+- Preserved existing focus-to-change duration metrics and added an aggregate
+  counter for focus held at least 12 seconds without change before blur.
+  Repeated-click detection now uses the specified 1.2-second window.
+- Added pointer-feature exclusion and weight renormalization for unavailable
+  corrections or fewer than ten mouse samples. Pointer speed is not recorded
+  or scored.
+- Added typed score explanations and automatic/manual trigger eligibility,
+  consecutive-window hysteresis, independent task-signal tracking, 90-second
+  cooldown, automatic opt-out, manual “Simplify now,” and same-window restore
+  suppression.
+- Wired local automatic/manual simplification and restore controls into the
+  renderer; no telemetry or form values are sent to a provider.
+- Verification: `npm test` (39 tests), `npm run typecheck`, and `npm run lint`
+  passed.
 
-## Next
+## Week 2 - Day 3 - Task 2B: Frontend telemetry WebSocket integration
 
-Wait for the user's next implementation task. Do not begin a later task or
-week without an explicit request.
+- Added a standalone Node `ws` service on `/telemetry`, with a 16 KiB frame
+  limit, shared Zod message validation, bounded summary counts, stale-window
+  rejection, request-ID deduplication, and per-connection trigger state.
+- The Vite client sends only one aggregate summary per five-second interval,
+  correlates responses, prevents overlapping requests, surfaces connection
+  status, and reconnects with bounded backoff. Form controls remain usable
+  while the service is disconnected.
+- The service returns the shared IFS response and trigger eligibility. It
+  keeps state in memory only; plan generation and `adaptation.request` remain
+  disabled. No form values, typed text, identifiers, or raw pointer
+  coordinates are transmitted.
+- Added real WebSocket integration coverage for low/high scores, high-friction
+  trigger hysteresis, pointer-only exclusion, malformed/oversized/stale
+  messages, request correlation/deduplication, and client reconnect behavior.
+- Verification: `npm test` (47 tests), `npm run typecheck`, `npm run lint`,
+  `npm run build`, and `git diff --check` all passed.
+
+## Week 2 - Task 2C day 4: Structured AI generation pipeline
+
+- Added a server-only, deterministic mock-first generation interface with an
+  optional LangChain `ChatOpenAI` structured-output adapter using `gpt-4o` by
+  default.
+- Live prompts include only the fixed form ID, schema version, approved field
+  metadata, and aggregate friction reasons. The system prompt forbids fields,
+  controls, validation changes, executable code, financial decisions, and
+  submission actions.
+- Provider responses are parsed through Zod and the existing exact-once field
+  coverage validator. Missing credentials, provider failures, timeouts, and
+  malformed output return a safe approved-field mock fallback.
+- Added provider-mocked tests for default mock mode, payload boundaries,
+  malformed output, missing credentials, and provider failure. No paid model
+  call is required by CI.
+- Verification: `npm test`, `npm run typecheck`, `npm run lint`, and
+  `npm run build`.
+
+## Week 2 - Task 2D day 5: Validated plan to state-preserving wizard
+
+- Connected eligible friction triggers to `adaptation.request` WebSocket
+  messages and receive `adaptation.plan` responses from the mock/live generator.
+- Added client-side Zod and exact field coverage validation plus registry
+  resolution; unknown fields and unsupported components remain unusable.
+- Replaced the hardcoded wizard with plan-driven 3–5 step navigation, progress,
+  Back/Next controls, and a safe prebuilt fallback.
+- Preserved one React Hook Form instance and `shouldUnregister: false`, including
+  values and validation across original/wizard/original switching.
+- Added Reset fields and documented mock-mode reproduction of the end-to-end
+  telemetry, IFS, generation, validation, wizard, and restore flow.
+- Verification: focused adapter/renderer integration tests, full test suite,
+  typecheck, lint, build, and `git diff --check`.
+
+## Mid-Project Review - 2026-11-21
+
+- Audited the integrated Week 1-2 MVP through the original form, validation,
+  local telemetry, IFS, WebSocket, mock/live generation boundaries, plan
+  validation, wizard rendering, value restoration, and fallback paths.
+- Fixed automatic adaptation so it uses the independent signal recorded in the
+  friction response rather than requiring it in the current summary.
+- Fixed manual simplification to use the prebuilt approved fallback directly
+  instead of sending an adaptation request outside the eligible score contract.
+- Isolated form tests from native WebSocket transport events.
+- Final verification: 55 tests passed across 7 test files, typecheck passed,
+  lint passed, and the production build passed.
+- Added the evidence pack at `docs/MID_PROJECT_REVIEW.md`.
+- Identified the Babel AST static-analysis demonstration and live provider
+  credentials as incomplete/not configured rather than completed.
+
+## Week 3 - Day 1 - Task 3A: Contextual generation and form-state continuity
+
+- Expanded generation context with form ID, schema version, section relationships,
+  approved field metadata, aggregate friction reasons and relevant score
+  explanations, presentation mode, and previous approved plan metadata.
+- Kept live context data-only and excluded values, typed text, identifiers, pointer
+  coordinates, DOM contents, and executable instructions. Strengthened system
+  restrictions against context-injected instructions and field-definition changes.
+- Added presentation-mode and prior-plan metadata to adaptation requests.
+- Preserved wizard step position and centralized React Hook Form state across
+  layout transitions and subsequent plans. Added layout-transition heading focus
+  and invalid-current-field focus after failed advancement.
+- Added continuity coverage for multi-field entry, Back/Next navigation,
+  original-layout restoration, and receiving a second plan.
+- Verification: 56 tests passed across 7 test files; typecheck, lint, production
+  build, and `git diff --check` passed.
+
+## Week 3 - Task 3B: Resilience and failure recovery
+
+- Kept provider timeouts abortable and added at most one retry by default (up to
+  two when explicitly configured), only for timeouts and classified transient
+  network/HTTP failures. Invalid schema output and non-retryable failures are
+  not retried.
+- Deduplicated request IDs for both telemetry and generation on each WebSocket
+  connection. The client tracks the latest generation request, rejects stale
+  responses, and cancels pending responses when restoring or resetting.
+- Improved disconnect handling with stable-connection-aware bounded reconnect
+  backoff. Backend, provider, timeout, invalid-plan, and request-validation
+  failures leave the original form and current values intact.
+- Added an adaptive renderer error boundary and synchronous focus fallback when
+  animation-frame scheduling fails. Kept manual simplification and restore
+  controls available regardless of service status.
+- Limited diagnostics to fixed messages and safe error/event metadata; no
+  request payloads, form values, or raw provider errors are logged.
+- Added provider retry/timeout, request deduplication, stale response, backend
+  disconnect/reconnect, validation rejection, invalid plan, renderer exception,
+  and animation fallback tests.
+- Verification: 66 tests passed across 7 test files; typecheck, lint, production
+  build, and `git diff --check` passed.
+
+## Week 3 - Task 3C day 3: Security hardening
+
+- Reviewed browser telemetry, WebSocket handling, provider prompts/logging,
+  generated-plan validation, and renderer boundaries. Found and fixed a
+  medium-severity WebSocket issue: cross-origin connections were accepted and
+  client-supplied eligibility could trigger generation without a qualifying
+  server-scored window.
+- Restricted the WebSocket server to loopback binds and exact allowed browser
+  origins. Adaptation generation now requires a current, server-scored
+  eligible window; that eligibility is one-use and the trusted server score
+  supplies generation context.
+- Capped provider completion at 512 tokens and serialized generated output at
+  16 KiB, retaining schema text bounds, timeout, and safe fallback behavior.
+- Added regression tests for disallowed origins, non-loopback binds, forged
+  eligibility, one-use authorization, prompt-injection-shaped context, and
+  oversized provider output.
+- Added `SECURITY-REVIEW.md` documenting the finding, verification boundaries,
+  prototype limitations, and dependency/configuration risks. The Babel AST
+  static-analysis demonstration remains unimplemented and separate from the
+  runtime renderer.
+- The initial dependency audit reported seven moderate findings in the
+  development lint dependency chain. Upgraded `typescript-eslint` to 8.74.0;
+  the post-update audit reported zero vulnerabilities.
+- Verification: 71 tests passed across 7 files; typecheck, lint, production
+  build, `npm audit`, and `git diff --check` passed. The production bundle
+  contained no `OPENAI_API_KEY` or `new Function` matches.
+
+## Week 3 - Task 3D day 4: Accessibility, motion, and pilot calibration
+
+- Added lightweight Framer Motion position and wizard-step transitions, using
+  reduced-motion preferences and no exit-wait or input-blocking state. Kept the
+  animation bundle within the existing build chunk limit with `LazyMotion`.
+- Improved focus restoration, first-invalid-field focus, visible focus on
+  programmatically focused headings, wizard progress announcements, and
+  accessible step instructions/errors. Increased interactive touch targets.
+- Added keyboard, focus, reduced-motion, accessible validation/progress, and
+  reproducible pilot-scenario regression coverage.
+- Added `docs/PILOT_CALIBRATION.md` with scripted completion times, errors,
+  repeated clicks, backtracks, adaptation frequency, original provisional
+  weights, false-positive controls, questionnaire suggestion, and limitations.
+- Synthetic replay scores: normal 11 (0/2 adaptations), moderate friction 50
+  (0/2), high friction 100 (1/2). Pointer-only activity scores 5 and does not
+  trigger; one prolonged unchanged pause scores 11 and does not trigger.
+  Existing filters and weights were not adjusted. IFS is documented as a
+  heuristic UX estimate, not a psychological diagnosis.
+- Browser verification covered 390px mobile and 1280px desktop widths,
+  reduced-motion and normal-motion preferences, keyboard step navigation,
+  focus restoration, overflow, and 44px targets. The browser context did not
+  provide touch emulation; physical touch-device validation remains a
+  limitation.
+- Verification: 78 tests passed across 8 files; typecheck, lint, production
+  build, and `git diff --check` passed.
+
+## Week 3 - Readiness review - 2026-11-27
+
+- Reviewed form-state continuity, wizard navigation/restoration, generation
+  recovery, timeouts/retries, stale responses, security boundaries, telemetry
+  privacy, accessibility, and pilot reproducibility.
+- Found and fixed a stale-response race: restoring/resetting/manual
+  simplification now invalidates an in-flight telemetry score as well as plan
+  generation, so an old eligible score cannot start a new plan afterward.
+- Added regression coverage for touched invalid field state across layouts,
+  delayed eligible scores after restore, generation failure preserving values,
+  and the maximum retry cap. Updated the second-plan continuity test to respond
+  to the current telemetry request after cancellation.
+- Added `docs/WEEK_3_READINESS_REPORT.md` with review results and limitations;
+  corrected the current implementation summary in `docs/PROJECT_CONTEXT.md`.
+- Verification: 82 tests passed across 8 files; lint, typecheck, production
+  build, and `git diff --check` passed. A browser check with reduced motion
+  enabled verified keyboard wizard navigation and focus restoration. The
+  shared page's telemetry WebSocket was offline during that check; the form
+  remained usable and WebSocket integration remains covered by tests.
+
+## Internship presentation notes - 2026-11-27
+
+- Added `docs/INTERNSHIP_WEEKS_2_AND_3_NOTES.md` with plain-language Week 2
+  and Week 3 summaries, a short speaking script, verification results, and
+  clear prototype limitations.
+
+## Week 4 - Task 4A day 1: Performance and latency optimisation
+
+- Added opt-in backend stage timings and development-only browser marks for
+  request, response, plan render, and interactive completion. No form values
+  are included in diagnostics.
+- Added `npm run measure:latency -- 21`, a repeatable real loopback WebSocket
+  benchmark. A 2026-12-23 rerun in mock mode measured cold-first request n=1
+  and warm n=20. Final warm client/server round-trip median 1.301 ms, p95
+  2.088 ms; generation median 0.014 ms, p95 0.029 ms; validation median
+  0.096 ms, p95 0.205 ms.
+- One complete warm browser trial measured 15 ms from backend acceptance to
+  interactive plan. This single sample is not enough to claim a stable p95 or
+  establish the two-second target. Live-provider mode was not configured.
+- Fixed a client/server contract mismatch that sent zero consecutive windows
+  despite server authorization, preventing browser plan generation. Added a
+  regression assertion.
+- No plan cache or renderer/WebSocket optimization was added: repeated mock
+  measurements did not identify those stages as bottlenecks. Full details,
+  conditions, reproducibility steps, and limitations are in
+  `docs/PERFORMANCE_LATENCY_REPORT.md`.
+- Verification: 83 tests passed across 8 files; typecheck, lint, production
+  build, and `git diff --check` passed. The 21-trial mock WebSocket benchmark
+  and one correlated browser end-to-end trial completed successfully.
+
+## Project completion pass - 2026-12-23
+
+- Added a separate Babel parser/traverse static-analysis demonstration for
+  JavaScript/JSX, with `npm run audit:demo` and focused tests for benign input,
+  selected suspicious AST constructs, source locations, and syntax errors.
+  Source is parsed, never executed; the audit is educational and is not a
+  renderer security boundary.
+- Updated the current benchmark results and project overview. Live-provider
+  credentials remain unconfigured; no paid provider request was made.
+- Applied compatible dependency updates after the audit dependency install
+  surfaced advisories; `npm audit` and `npm audit --omit=dev` reported zero
+  vulnerabilities.
+- Prototype verification: 86 tests across 9 files, typecheck, lint, production
+  build, the audit demo, and the 21-trial latency benchmark passed.
+- Remaining limitations are production deployment/authentication/TLS,
+  durable storage, live-provider credentials, and participant/device studies;
+  these are outside the local synthetic-demo scope and are not represented as
+  completed production capabilities.

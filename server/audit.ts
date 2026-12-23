@@ -76,16 +76,21 @@ function parseErrorLocation(
   return {};
 }
 
+function memberName(node: Node): string | undefined {
+  if (node.type !== "MemberExpression") {
+    return undefined;
+  }
+  if (node.computed && node.property.type === "StringLiteral") {
+    return node.property.value;
+  }
+  return node.property.type === "Identifier" ? node.property.name : undefined;
+}
+
 function isNetworkMemberCall(node: Node): boolean {
   if (node.type !== "MemberExpression" || node.object.type !== "Identifier") {
     return false;
   }
-  const member =
-    node.computed && node.property.type === "StringLiteral"
-      ? node.property.value
-      : node.property.type === "Identifier"
-        ? node.property.name
-        : "";
+  const member = memberName(node);
   switch (node.object.name) {
     case "axios":
       return true;
@@ -174,8 +179,7 @@ export function auditJavaScriptSource(source: string): StaticAuditResult {
         callee.type === "MemberExpression" &&
         callee.object.type === "Identifier" &&
         callee.object.name === "globalThis" &&
-        callee.property.type === "Identifier" &&
-        callee.property.name === "eval"
+        memberName(callee) === "eval"
       ) {
         addFinding(
           path.node,

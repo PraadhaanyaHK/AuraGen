@@ -21,7 +21,7 @@ The LLM may return data-only plans, never executable React or JavaScript.
 ## Logical workstreams
 
 1. **Friction Engine:** local telemetry aggregation, explainable scoring,
-   trigger guards, and later WebSocket communication.
+   trigger guards, and the aggregate-summary WebSocket connection.
 2. **Code-Gen Agent:** API/WebSocket gateway, constrained plan generation,
    server-side provider adapter, and deterministic mock generation by default.
 3. **Schema and Security Gate:** shared TypeScript/Zod contracts, JSON Schema,
@@ -59,10 +59,10 @@ fields, their stable IDs, labels, sections, control types, select options, and
 validation rules. Do not duplicate or rename these definitions. See
 `docs/FINANCIAL_FORM_SPEC.md` for the readable table and notes.
 
-Contract and protocol versions are currently `1.0`. Adaptive UI plans contain
-3-5 steps, approved step IDs (`step-1` through `step-5`), and must include each
-approved field exactly once. Metadata sent to a generator describes the form
-but never contains entered values.
+The WebSocket contract version is `1.1`; adaptive UI plan/schema version is
+`1.0`. Adaptive UI plans contain 3-5 steps, approved step IDs (`step-1` through
+`step-5`), and must include each approved field exactly once. Metadata sent to
+a generator describes the form but never contains entered values.
 
 The source specification does not define whether fields are required or
 optional. Do not add a requiredness rule or indicator unless a future approved
@@ -70,17 +70,25 @@ specification defines it.
 
 ## Current repository and development
 
-The repository is a single root package, not a monorepo. The current renderer is a Vite/React application; it includes an original
-one-page form and a temporary hardcoded wizard preview using the shared
-catalogue and field registry. A mock-first Express API, bounded WebSocket
-server skeleton, strict generation service, and internal static-only Babel
-audit module are now present. Friction scoring, browser-to-backend integration,
-and live generation have not been implemented.
+The repository is a single root package, not a monorepo. The renderer is a
+Vite/React application with an original form and a plan-driven 3-5 step wizard.
+Both layouts share one React Hook Form state instance and the application-owned
+field registry. Local provisional friction scoring and automatic/manual
+adaptation triggers are implemented. A loopback-only WebSocket service scores
+aggregate summaries and, when eligible, returns a validated data-only plan.
+Deterministic mock generation is the default; an optional server-side live
+provider requires explicit configuration. The separate Babel AST audit is an
+educational, static-only demo and is not a runtime security boundary. The
+project scope is the local synthetic research prototype; production hosting,
+TLS, authentication, rate limiting, durable storage, and participant studies
+are not implemented. The performance report does not establish a stable
+end-to-end latency percentile.
 
 Use Node.js 20+ and npm 10+. Common checks:
 
 ```sh
 npm run dev
+npm run dev:ws
 npm test
 npm run typecheck
 npm run lint
