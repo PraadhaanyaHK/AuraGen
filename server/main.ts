@@ -12,6 +12,10 @@ const server = await startTelemetryWebSocketServer({
     ?.split(",")
     .map((origin) => origin.trim())
     .filter((origin) => origin.length > 0),
+  onAdaptationPerformance:
+    process.env.AURAGEN_PERFORMANCE_DIAGNOSTICS === "true"
+      ? (record) => console.info("AuraGen adaptation latency", record)
+      : undefined,
 });
 const address = server.address();
 if (address === null || typeof address === "string") {

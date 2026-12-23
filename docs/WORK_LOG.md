@@ -235,7 +235,71 @@ It is not a verbatim transcript.
 - Verification: 78 tests passed across 8 files; typecheck, lint, production
   build, and `git diff --check` passed.
 
-## Next
+## Week 3 - Readiness review - 2026-11-27
 
-Wait for the user's next implementation task. Do not begin a later task or
-week without an explicit request.
+- Reviewed form-state continuity, wizard navigation/restoration, generation
+  recovery, timeouts/retries, stale responses, security boundaries, telemetry
+  privacy, accessibility, and pilot reproducibility.
+- Found and fixed a stale-response race: restoring/resetting/manual
+  simplification now invalidates an in-flight telemetry score as well as plan
+  generation, so an old eligible score cannot start a new plan afterward.
+- Added regression coverage for touched invalid field state across layouts,
+  delayed eligible scores after restore, generation failure preserving values,
+  and the maximum retry cap. Updated the second-plan continuity test to respond
+  to the current telemetry request after cancellation.
+- Added `docs/WEEK_3_READINESS_REPORT.md` with review results and limitations;
+  corrected the current implementation summary in `docs/PROJECT_CONTEXT.md`.
+- Verification: 82 tests passed across 8 files; lint, typecheck, production
+  build, and `git diff --check` passed. A browser check with reduced motion
+  enabled verified keyboard wizard navigation and focus restoration. The
+  shared page's telemetry WebSocket was offline during that check; the form
+  remained usable and WebSocket integration remains covered by tests.
+
+## Internship presentation notes - 2026-11-27
+
+- Added `docs/INTERNSHIP_WEEKS_2_AND_3_NOTES.md` with plain-language Week 2
+  and Week 3 summaries, a short speaking script, verification results, and
+  clear prototype limitations.
+
+## Week 4 - Task 4A day 1: Performance and latency optimisation
+
+- Added opt-in backend stage timings and development-only browser marks for
+  request, response, plan render, and interactive completion. No form values
+  are included in diagnostics.
+- Added `npm run measure:latency -- 21`, a repeatable real loopback WebSocket
+  benchmark. A 2026-12-23 rerun in mock mode measured cold-first request n=1
+  and warm n=20. Final warm client/server round-trip median 1.301 ms, p95
+  2.088 ms; generation median 0.014 ms, p95 0.029 ms; validation median
+  0.096 ms, p95 0.205 ms.
+- One complete warm browser trial measured 15 ms from backend acceptance to
+  interactive plan. This single sample is not enough to claim a stable p95 or
+  establish the two-second target. Live-provider mode was not configured.
+- Fixed a client/server contract mismatch that sent zero consecutive windows
+  despite server authorization, preventing browser plan generation. Added a
+  regression assertion.
+- No plan cache or renderer/WebSocket optimization was added: repeated mock
+  measurements did not identify those stages as bottlenecks. Full details,
+  conditions, reproducibility steps, and limitations are in
+  `docs/PERFORMANCE_LATENCY_REPORT.md`.
+- Verification: 83 tests passed across 8 files; typecheck, lint, production
+  build, and `git diff --check` passed. The 21-trial mock WebSocket benchmark
+  and one correlated browser end-to-end trial completed successfully.
+
+## Project completion pass - 2026-12-23
+
+- Added a separate Babel parser/traverse static-analysis demonstration for
+  JavaScript/JSX, with `npm run audit:demo` and focused tests for benign input,
+  selected suspicious AST constructs, source locations, and syntax errors.
+  Source is parsed, never executed; the audit is educational and is not a
+  renderer security boundary.
+- Updated the current benchmark results and project overview. Live-provider
+  credentials remain unconfigured; no paid provider request was made.
+- Applied compatible dependency updates after the audit dependency install
+  surfaced advisories; `npm audit` and `npm audit --omit=dev` reported zero
+  vulnerabilities.
+- Prototype verification: 86 tests across 9 files, typecheck, lint, production
+  build, the audit demo, and the 21-trial latency benchmark passed.
+- Remaining limitations are production deployment/authentication/TLS,
+  durable storage, live-provider credentials, and participant/device studies;
+  these are outside the local synthetic-demo scope and are not represented as
+  completed production capabilities.

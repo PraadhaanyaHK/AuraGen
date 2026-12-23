@@ -51,6 +51,36 @@ const validModelPlan = {
 };
 
 describe("structured generation pipeline", () => {
+  it("reports generation and validation durations separately in both modes", async () => {
+    const mockStages: Array<[string, number]> = [];
+    await generateAdaptiveUiPlan(input, {
+      mode: "mock",
+      onStageDuration: (stage, durationMs) =>
+        mockStages.push([stage, durationMs]),
+    });
+
+    const liveStages: Array<[string, number]> = [];
+    await generateAdaptiveUiPlan(input, {
+      mode: "live",
+      provider: providerReturning(validModelPlan),
+      apiKey: "test-key",
+      onStageDuration: (stage, durationMs) =>
+        liveStages.push([stage, durationMs]),
+    });
+
+    for (const stages of [mockStages, liveStages]) {
+      expect(stages.map(([stage]) => stage)).toEqual([
+        "model-generation",
+        "validation",
+      ]);
+      expect(
+        stages.every(
+          ([, durationMs]) => Number.isFinite(durationMs) && durationMs >= 0,
+        ),
+      ).toBe(true);
+    }
+  });
+
   it("uses the deterministic mock without credentials", async () => {
     const result = await generateAdaptiveUiPlan(input, { mode: "mock" });
 
@@ -193,6 +223,29 @@ describe("structured generation pipeline", () => {
       error: { code: "provider-failure", retryable: true },
     });
     expect(unavailableProvider.generate).toHaveBeenCalledTimes(2);
+  });
+
+  it("caps configured retries at two retries", async () => {
+    const provider = {
+      generate: vi.fn(async () => {
+        throw Object.assign(new Error("provider unavailable"), {
+          code: "ECONNRESET",
+        });
+      }),
+    };
+    const result = await generateAdaptiveUiPlan(input, {
+      mode: "live",
+      apiKey: "test-key",
+      provider,
+      maxRetries: 100,
+      retryDelayMs: 0,
+    });
+
+    expect(result).toMatchObject({
+      fallback: true,
+      error: { code: "provider-failure", retryable: true },
+    });
+    expect(provider.generate).toHaveBeenCalledTimes(3);
   });
 
   it("does not retry a provider rejection classified as non-retryable", async () => {

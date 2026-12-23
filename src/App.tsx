@@ -1,6 +1,7 @@
 import {
   Component,
   useEffect,
+  useLayoutEffect,
   useRef,
   useState,
   type ReactNode,
@@ -47,6 +48,10 @@ import {
   type FinancialFormTelemetryEvents,
 } from "./telemetry.js";
 import { useTelemetrySocket } from "./telemetrySocket.js";
+import {
+  isAdaptationPerformanceEnabled,
+  markAdaptationPerformance,
+} from "./adaptationPerformance.js";
 
 type Presentation = "original" | "wizard";
 
@@ -136,6 +141,7 @@ function WizardForm({
   setCompletedSteps,
   onValidationFailure,
   onAnimationFailure,
+  performanceRequestId,
 }: {
   form: UseFormReturn<FormValues>;
   telemetry: FinancialFormTelemetryEvents;
@@ -146,6 +152,7 @@ function WizardForm({
   setCompletedSteps: (steps: ReadonlySet<number>) => void;
   onValidationFailure: () => void;
   onAnimationFailure: () => void;
+  performanceRequestId?: string;
 }) {
   const [checked, setChecked] = useState(false);
   const stepHeadingRef = useRef<HTMLHeadingElement>(null);
@@ -162,6 +169,26 @@ function WizardForm({
     throw new Error("Adaptive plan contains an unsupported field component");
   }
   const isLastStep = stepIndex === plan.steps.length - 1;
+
+  useLayoutEffect(() => {
+    if (
+      performanceRequestId === undefined ||
+      !isAdaptationPerformanceEnabled()
+    ) {
+      return;
+    }
+
+    markAdaptationPerformance(performanceRequestId, "plan-rendered");
+  }, [performanceRequestId]);
+
+  useEffect(() => {
+    if (
+      performanceRequestId !== undefined &&
+      isAdaptationPerformanceEnabled()
+    ) {
+      markAdaptationPerformance(performanceRequestId, "interactive");
+    }
+  }, [performanceRequestId]);
 
   const goNext = async () => {
     telemetry.click("wizard-continue");
@@ -324,7 +351,7 @@ export function App() {
     frictionResponse: serverFrictionResponse,
     adaptationPlan,
     generationError,
-    cancelAdaptationRequest,
+    cancelPendingAdaptation,
     sendAdaptationRequest,
   } = useTelemetrySocket(summary);
   const [triggerState, setTriggerState] = useState(
@@ -360,7 +387,7 @@ export function App() {
       } else {
         sendAdaptationRequest(
           serverFrictionResponse,
-          triggerStateRef.current.consecutiveHighWindows,
+          Math.max(2, triggerStateRef.current.consecutiveHighWindows),
           presentation,
           activePlan,
         );
@@ -396,7 +423,7 @@ export function App() {
   }, [generationError]);
 
   const simplifyNow = () => {
-    cancelAdaptationRequest();
+    cancelPendingAdaptation();
     setRendererError(null);
     const scored = scoreInteractionFriction(summary);
     const evaluation = requestManualSimplification(
@@ -415,7 +442,7 @@ export function App() {
   };
 
   const restoreOriginal = () => {
-    cancelAdaptationRequest();
+    cancelPendingAdaptation();
     const nextState = restoreOriginalPresentation(
       triggerStateRef.current,
       summary.windowEnd,
@@ -529,7 +556,7 @@ export function App() {
             className="button button-secondary"
             type="button"
             onClick={() => {
-              cancelAdaptationRequest();
+              cancelPendingAdaptation();
               form.reset();
               setActivePlan(createFallbackAdaptiveUiPlan());
               setPresentation("original");
@@ -629,6 +656,7 @@ export function App() {
                 setStepIndex={setWizardStepIndex}
                 completedSteps={completedSteps}
                 setCompletedSteps={setCompletedSteps}
+                performanceRequestId={adaptationPlan?.requestId}
                 onValidationFailure={() => {
                   setRendererError(
                     "The current step could not be validated. The original form is unchanged.",
